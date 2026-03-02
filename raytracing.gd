@@ -1,7 +1,7 @@
 extends Node3D
 
 @onready
-var rd := RenderingServer.create_local_rendering_device()
+var rd := RenderingServer.get_rendering_device()
 @onready
 var screen_texture := get_node("TextureRect")
 
@@ -9,9 +9,7 @@ var raytracing_texture: RID
 var shader: RID
 var raytracing_pipeline: RID
 var vertex_buffer: RID
-var vertex_array: RID
 var index_buffer: RID
-var index_array: RID
 var blas: RID
 var instances_buffer: RID
 var tlas: RID
@@ -29,9 +27,7 @@ func _cleanup():
 	_free_rid(rd, tlas)
 	_free_rid(rd, instances_buffer)
 	_free_rid(rd, blas)
-	_free_rid(rd, index_array)
 	_free_rid(rd, index_buffer)
-	_free_rid(rd, vertex_array)
 	_free_rid(rd, vertex_buffer)
 	_free_rid(rd, raytracing_pipeline)
 	_free_rid(rd, shader)
@@ -108,22 +104,29 @@ func _initialize_scene():
 		])
 	var point_bytes := points.to_byte_array()
 	vertex_buffer = rd.vertex_buffer_create(point_bytes.size(), point_bytes, RenderingDevice.BUFFER_CREATION_DEVICE_ADDRESS_BIT | RenderingDevice.BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT)
-	var vertex_desc := RDVertexAttribute.new()
-	vertex_desc.format = RenderingDevice.DATA_FORMAT_R32G32B32_SFLOAT
-	vertex_desc.location = 0
-	vertex_desc.stride = 4 * 3
-	var vertex_format := rd.vertex_format_create([vertex_desc])
 	@warning_ignore("integer_division")
-	vertex_array = rd.vertex_array_create(points.size() / 3, vertex_format, [vertex_buffer], [3*3*4])
 
 	# Index buffer
 	var indices := PackedInt32Array([0, 2, 1])
 	var index_bytes := indices.to_byte_array()
 	index_buffer = rd.index_buffer_create(indices.size(), RenderingDevice.INDEX_BUFFER_FORMAT_UINT32, index_bytes, false, RenderingDevice.BUFFER_CREATION_DEVICE_ADDRESS_BIT | RenderingDevice.BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT)
-	index_array = rd.index_array_create(index_buffer, 0, indices.size())
+	
+	# Acceleration structure geometries
+	var geometries = Array()
+	for i in range(2):
+		var geometry := RDAccelerationStructureGeometry.new()
+		geometry.flags = RenderingDevice.ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE_BIT
+		geometry.vertex_offset = i * ((4 * 3) * 3)
+		geometry.vertex_buffer = vertex_buffer
+		geometry.vertex_stride = 4 * 3
+		geometry.vertex_format = RenderingDevice.DATA_FORMAT_R32G32B32_SFLOAT
+		geometry.vertex_count = 3
+		geometry.index_buffer = index_buffer
+		geometry.index_count = indices.size()
+		geometries.push_back(geometry)
 
 	# Create a BLAS for a mesh
-	blas = rd.blas_create(vertex_array, index_array, RenderingDevice.ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE)
+	blas = rd.blas_create(geometries)
 	# Create TLAS with BLASs.
 	instances_buffer = rd.tlas_instances_buffer_create(1)
 	rd.tlas_instances_buffer_fill(instances_buffer, [blas], [Transform3D()])
